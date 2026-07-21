@@ -95,7 +95,8 @@ export class ImageLoader {
 }
 
 export async function createImageManifest() {
-  const response = await fetch("/love/manifest.json", { cache: "no-store" });
+  const manifestUrl = new URL("love/manifest.json", window.location.href);
+  const response = await fetch(manifestUrl, { cache: "no-store" });
   if (!response.ok) throw new Error("Unable to load love/manifest.json");
   const json = await response.json();
   const source = Array.isArray(json) ? json : json?.images;

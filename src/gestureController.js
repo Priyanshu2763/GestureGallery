@@ -24,6 +24,8 @@ export class GestureController {
     this.fistPaused = false;
     this.prevIndexZ = null;
     this.lastSelectTs = 0;
+    this.stateSince = 0;
+    this.lastNonIdleTs = 0;
   }
 
   async init() {
@@ -140,8 +142,12 @@ export class GestureController {
     const now = performance.now();
     const classification = classifyHand(primary);
     const nextState = this.resolveState(classification);
-    if (nextState !== this.state) this.log(`state ${this.state} -> ${nextState}`);
-    this.state = nextState;
+    if (nextState !== this.state) {
+      this.log(`state ${this.state} -> ${nextState}`);
+      this.state = nextState;
+      this.stateSince = now;
+      if (nextState !== "idle") this.lastNonIdleTs = now;
+    }
 
     if (this.state === "fist") {
       this.handleFist(primary, now);
@@ -155,7 +161,6 @@ export class GestureController {
 
     if (this.state === "pinch") {
       this.handlePinch(primary);
-      this.handleAirTap(primary, classification, now);
       return;
     }
 
@@ -228,9 +233,9 @@ export class GestureController {
       this.onGesture({ type: "pause", value: true });
     }
     if (!this.fistPaused) return;
-    const delta = this.computeSmoothedDelta(center, 0.28);
-    if (Math.abs(delta.x) < 0.002 && Math.abs(delta.y) < 0.002) return;
-    this.onGesture({ type: "drag", dx: delta.x * 160, dy: delta.y * 160 });
+    const delta = this.computeSmoothedDelta(center, 0.38);
+    if (Math.abs(delta.x) < 0.0012 && Math.abs(delta.y) < 0.0012) return;
+    this.onGesture({ type: "drag", dx: delta.x * 280, dy: delta.y * 280 });
   }
 
   handlePalmScroll(hand) {
@@ -256,10 +261,24 @@ export class GestureController {
   }
 
   handleAirTap(hand, classification, now) {
+    if (this.state !== "idle") return;
+    if (now - this.stateSince < 120) return;
+    if (now - this.lastNonIdleTs < 260) return;
     if (!classification.isIndexOnly) {
       this.prevIndexZ = hand[8].z;
       return;
     }
+    const center = getHandCenter(hand);
+    if (this.prevHandCenter) {
+      const driftX = Math.abs(center.x - this.prevHandCenter.x);
+      const driftY = Math.abs(center.y - this.prevHandCenter.y);
+      if (driftX > 0.02 || driftY > 0.02) {
+        this.prevIndexZ = hand[8].z;
+        this.prevHandCenter = center;
+        return;
+      }
+    }
+    this.prevHandCenter = center;
     const currentZ = hand[8].z;
     if (this.prevIndexZ == null) {
       this.prevIndexZ = currentZ;
@@ -322,7 +341,7 @@ function getHandCenter(hand) {
 function classifyHand(hand) {
   const fingerCount = countExtendedFingers(hand);
   const pinchDistance = distance(hand[4], hand[8]);
-  const isPinch = pinchDistance < 0.055;
+  const isPinch = pinchDistance < 0.048;
   const isFist = fingerCount <= 1 && compactness(hand) < 0.075;
   const isOpenPalm = fingerCount >= 4;
   const isIndexOnly = isFingerExtended(hand, 8) && !isFingerExtended(hand, 12) && !isFingerExtended(hand, 16) && !isFingerExtended(hand, 20);
